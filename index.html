@@ -91,9 +91,13 @@ select{font:14px var(--sans);padding:7px 8px;border-radius:6px;border:1px solid 
 .day > h2{font:800 34px/1 var(--display);text-transform:uppercase;letter-spacing:.01em;margin:48px 0 6px;padding-bottom:6px;border-bottom:2px solid var(--line)}
 .daymeta{color:var(--muted);font-size:14px;margin:0 0 6px}
 .sess{margin:26px 0 0}
-.sess h3{font:700 19px/1.25 var(--sans);margin:0;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.sess h3{font:700 19px/1.25 var(--sans);margin:0;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.sesschk{width:20px;height:20px;margin:0 0 0 18px;accent-color:var(--accent);cursor:pointer;flex:none}
+.sesscal{display:inline-flex;gap:12px}
+.sesscal a,.sesscal button{color:var(--accent);font:600 13px var(--sans);background:none;border:0;padding:0;cursor:pointer;text-decoration:none}
+.sesscal a:hover,.sesscal button:hover{text-decoration:underline}
 .sess h3 a.anchor{color:inherit;text-decoration:none}
-.smeta{font-size:14px;color:var(--muted);margin:3px 0 10px;display:flex;gap:4px 16px;flex-wrap:wrap}
+.smeta{font-size:14px;color:var(--muted);margin:3px 0 10px 48px;display:flex;gap:4px 16px;flex-wrap:wrap;align-items:center}
 .room{display:inline-flex;align-items:center;gap:6px;font-weight:600;color:var(--ink)}
 .room::before{content:"";width:10px;height:10px;border-radius:2px;background:var(--rc)}
 .paper{display:grid;grid-template-columns:28px 132px minmax(0,1fr);gap:4px 14px;padding:12px;
@@ -250,8 +254,9 @@ function renderProgram(){
     for (const s of ds){
       const ps = P.filter(p=>p.date===s.date && p.session===s.title);
       html += `<div class="sess" id="s-${slug(s.date+'-'+s.title)}" style="--rc:${RC[s.room]}" data-sess="${s.idx}">
-        <h3><a class="anchor" href="#s-${slug(s.date+'-'+s.title)}">${esc(s.title)}</a></h3>
-        <div class="smeta"><span>${fmt(s.date,s.start)}–${fmt(s.date,s.end)}</span><span class="room">${esc(s.room)}</span><span>Chair: ${esc(s.chair)}</span><span>${esc(s.keywords.join(', '))}</span></div>`;
+        <h3><input type="checkbox" class="sesschk" data-sesschk="${s.idx}" aria-label="Select all papers in ${esc(s.title)}" title="Select all papers in this session"><a class="anchor" href="#s-${slug(s.date+'-'+s.title)}">${esc(s.title)}</a></h3>
+        <div class="smeta"><span>${fmt(s.date,s.start)}–${fmt(s.date,s.end)}</span><span class="room">${esc(s.room)}</span><span>Chair: ${esc(s.chair)}</span><span>${esc(s.keywords.join(', '))}</span>
+          <span class="sesscal">Add session: <a href="${gcalSess(s)}" target="_blank" rel="noopener">Google Calendar</a><button data-icssess="${s.idx}">.ics</button></span></div>`;
       for (const p of ps){
         html += `<article class="paper${sel.has(p.id)?' on':''}" data-id="${p.id}">
           <input type="checkbox" aria-label="Select ${esc(p.title)}" ${sel.has(p.id)?'checked':''}>
@@ -290,20 +295,33 @@ function renderOverview(){
 }
 
 // calendar
+const paperEventTitle = p=>'[SA2026] Paper: '+p.title;
 function gcal(p){
   const a = toDate(p.date,p.start), b = toDate(p.date,p.end);
   const details = `Authors: ${p.authors.join(', ')}\nSession: ${p.session}\n${p.url}`;
-  return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text='+encodeURIComponent(p.title)+
+  return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text='+encodeURIComponent(paperEventTitle(p))+
     '&dates='+utcStamp(a)+'%2F'+utcStamp(b)+'&details='+encodeURIComponent(details)+'&location='+encodeURIComponent(p.room+', KLCC, Kuala Lumpur');
+}
+const sessPapers = s=>P.filter(p=>p.date===s.date && p.session===s.title);
+const klTime = (date,hm)=>toDate(date,hm).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:'Asia/Kuala_Lumpur'}).replace(' ','').toLowerCase();
+function sessDetails(s){
+  const talks = sessPapers(s).map(p=>`${klTime(p.date,p.start)}–${klTime(p.date,p.end)}  ${p.title}`).join('\n');
+  const here = /^https?:/.test(location.protocol) ? '\n\n'+location.href.split('#')[0]+'#s-'+slug(s.date+'-'+s.title) : '';
+  return `SIGGRAPH Asia 2026 Technical Papers session\nChair: ${s.chair}\n\nTalks (Kuala Lumpur time):\n${talks}${here}`;
+}
+const sessEventTitle = s=>'[SA2026] Paper Session: '+s.title;
+function gcalSess(s){
+  return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text='+encodeURIComponent(sessEventTitle(s))+
+    '&dates='+utcStamp(toDate(s.date,s.start))+'%2F'+utcStamp(toDate(s.date,s.end))+'&details='+encodeURIComponent(sessDetails(s))+'&location='+encodeURIComponent(s.room+', KLCC, Kuala Lumpur');
 }
 const icsEsc = s=>String(s).replace(/\\/g,'\\\\').replace(/;/g,'\\;').replace(/,/g,'\\,').replace(/\n/g,'\\n');
 function fold(line){ const out=[]; while(line.length>73){out.push(line.slice(0,73)); line=' '+line.slice(73);} out.push(line); return out.join('\r\n'); }
 function ics(list){
   const now = utcStamp(new Date());
-  const ev = list.map(p=>['BEGIN:VEVENT','UID:'+p.id+'@sa2026-papers','DTSTAMP:'+now,
+  const ev = list.map(p=>['BEGIN:VEVENT','UID:'+(p.uid||p.id)+'@sa2026-papers','DTSTAMP:'+now,
     'DTSTART:'+utcStamp(toDate(p.date,p.start)),'DTEND:'+utcStamp(toDate(p.date,p.end)),
-    'SUMMARY:'+icsEsc(p.title),'LOCATION:'+icsEsc(p.room+', KLCC, Kuala Lumpur'),
-    'DESCRIPTION:'+icsEsc(`Authors: ${p.authors.join(', ')}\nSession: ${p.session}\n${p.url}`),'URL:'+p.url,'END:VEVENT'].map(fold).join('\r\n'));
+    'SUMMARY:'+icsEsc(p.uid ? p.title : paperEventTitle(p)),'LOCATION:'+icsEsc(p.room+', KLCC, Kuala Lumpur'),
+    'DESCRIPTION:'+icsEsc(p.desc || `Authors: ${p.authors.join(', ')}\nSession: ${p.session}\n${p.url}`),...(p.url?['URL:'+p.url]:[]),'END:VEVENT'].map(fold).join('\r\n'));
   return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//SA2026 papers schedule//EN','CALSCALE:GREGORIAN',...ev,'END:VCALENDAR'].join('\r\n');
 }
 function download(name, text, type){
@@ -330,6 +348,10 @@ function syncSel(){
     el.classList.toggle('on',on); el.querySelector('input').checked = on;
     const c = cf[id];
     el.querySelector('.cf').innerHTML = c ? `<span class="warn">Overlaps with ${c.length===1?esc(c[0].title.split(':')[0]):c.length+' selected talks'} in another room</span>` : '';
+  });
+  document.querySelectorAll('.sesschk').forEach(cb=>{
+    const ps = sessPapers(S[+cb.dataset.sesschk]), n = ps.filter(p=>sel.has(p.id)).length;
+    cb.checked = n===ps.length; cb.indeterminate = n>0 && n<ps.length;
   });
   $('#selcount').textContent = sel.size + (sel.size===1?' paper selected':' papers selected');
   ['#bShare','#bCopy','#bIcs','#bClear'].forEach(b=>$(b).disabled = !sel.size);
@@ -388,6 +410,11 @@ function applyFilters(){
 
 // events
 $('#program').addEventListener('change', e=>{
+  if (e.target.dataset.sesschk){
+    const ps = sessPapers(S[+e.target.dataset.sesschk]);
+    ps.forEach(p=> e.target.checked ? sel.add(p.id) : sel.delete(p.id));
+    syncSel(); toast(e.target.checked ? `Added all ${ps.length} papers in this session` : 'Removed this session’s papers'); return;
+  }
   const art = e.target.closest('.paper'); if (!art || e.target.type!=='checkbox') return;
   e.target.checked ? sel.add(art.dataset.id) : sel.delete(art.dataset.id); syncSel();
 });
@@ -395,6 +422,8 @@ $('#program').addEventListener('click', e=>{
   const t = e.target;
   if (t.matches('.thumb:not(.broken)')){ const p = byId[t.closest('.paper').dataset.id]; $('#dlgImg').src=p.image; $('#dlgImg').alt=t.alt; $('#dlgCap').textContent=p.title; $('#dlg').showModal(); }
   if (t.dataset.ics){ const p = byId[t.dataset.ics]; download(short(p.id)+'.ics', ics([p]), 'text/calendar'); }
+  if (t.dataset.icssess){ const s = S[+t.dataset.icssess];
+    download('sa2026-'+slug(s.title)+'.ics', ics([{uid:'sess'+s.sess, date:s.date, start:s.start, end:s.end, title:sessEventTitle(s), room:s.room, desc:sessDetails(s)}]), 'text/calendar'); }
 });
 $('#dlg').addEventListener('click', ()=>$('#dlg').close());
 function setWhen(w){
